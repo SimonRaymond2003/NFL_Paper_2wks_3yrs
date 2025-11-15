@@ -1,0 +1,242 @@
+---
+title: "NFL_GRADES_COLUMNS_MULTI_PERIOD"
+output: html_document
+date: "2025-03-04"
+---
+
+# NFL Position Grades Column Generator - Multi-Period Version
+# Generates columns for three time periods: 12w, 2w, and 3y
+# Uses only the predefined grades and def_grades metrics
+# Plus special teams kicker and punter
+
+```{r}
+library(data.table)
+
+# Define position groups with only the specified grades metrics
+# Note: These are the base patterns - time periods will be substituted
+position_groups <- list(
+  # OFFENSE - Using only the "grades" metrics
+  "QB" = list(
+    positions = c("QB"),
+    metrics = c("passing_depth_short_grades_pass_TIME", "passing_depth_medium_grades_pass_TIME", "passing_depth_deep_grades_pass_TIME")
+  ),
+  
+  "RB_FB" = list(
+    positions = c("RB", "FB"),
+    metrics = c("receiving_grades_grades_pass_block_TIME", "rushing_grades_grades_run_TIME", "receiving_depth_short_grades_pass_route_TIME", "receiving_depth_medium_grades_pass_route_TIME", "receiving_depth_deep_grades_pass_route_TIME")
+  ),
+  
+  "WR" = list(
+    positions = c("WR"),
+    metrics = c("blocking_grades_grades_run_block_TIME", "receiving_depth_short_grades_pass_route_TIME", "receiving_depth_medium_grades_pass_route_TIME", "receiving_depth_deep_grades_pass_route_TIME")
+  ),
+  
+  "TE" = list(
+    positions = c("TE"),
+    metrics = c("blocking_grades_grades_pass_block_TIME", "blocking_grades_grades_run_block_TIME", "receiving_depth_short_grades_pass_route_TIME", "receiving_depth_medium_grades_pass_route_TIME", "receiving_depth_deep_grades_pass_route_TIME")
+  ),
+  
+  "OL" = list(
+    positions = c("T", "G", "C"),
+    metrics = c("blocking_grades_grades_pass_block_TIME", "blocking_grades_grades_run_block_TIME")
+  ),
+  
+  # DEFENSE - Using only the "def_grades" metrics
+  "DL" = list(
+    positions = c("DE", "DT", "NT"),
+    metrics = c("defensive_grades_grades_run_defense_TIME", "defensive_grades_grades_pass_rush_defense_TIME")
+  ),
+  
+  "LB" = list(
+    positions = c("ILB", "OLB", "MLB", "LB"),
+    metrics = c("defensive_grades_grades_run_defense_TIME", "coverage_schemes_man_grades_coverage_defense_TIME", "coverage_schemes_zone_grades_coverage_defense_TIME")
+  ),
+  
+  "DB" = list(
+    positions = c("CB", "FS", "SS", "DB"),
+    metrics = c("defensive_grades_grades_run_defense_TIME", "coverage_schemes_man_grades_coverage_defense_TIME", "coverage_schemes_zone_grades_coverage_defense_TIME")
+  ),
+  
+  # SPECIAL TEAMS - As requested
+  "K" = list(
+    positions = c("K"),
+    metrics = c("field_goals_grades_grades_fgep_kicker_TIME")
+  ),
+  
+  "P" = list(
+    positions = c("P"),
+    metrics = c("punting_grades_grades_punter_TIME")
+  )
+)
+
+# Function to generate all column names for all time periods
+generate_grades_columns <- function(max_position_count = 3, time_periods = c("12w", "2w", "3y")) {
+  all_columns <- c()
+  
+  # Process each time period
+  for (time_period in time_periods) {
+    # Process each position group
+    for (group_name in names(position_groups)) {
+      group_info <- position_groups[[group_name]]
+      positions <- group_info$positions
+      metrics <- group_info$metrics
+      
+      # For each position in the group
+      for (position in positions) {
+        # For each possible position number (1, 2, 3, etc.)
+        for (pos_num in 1:max_position_count) {
+          # For each metric
+          for (metric in metrics) {
+            # Replace TIME placeholder with actual time period
+            metric_with_time <- gsub("TIME", time_period, metric)
+            
+            # Determine side based on position groups
+            if (group_name %in% c("QB", "RB_FB", "WR", "TE", "OL")) {
+              side <- "offense"
+              base_pattern <- paste0("starter_", side, "_", position, "_", pos_num)
+            } else if (group_name %in% c("DL", "LB", "DB")) {
+              side <- "defense"
+              base_pattern <- paste0("starter_", side, "_", position, "_", pos_num)
+            } else {
+              # Special teams - use the specific format you requested
+              if (position == "K") {
+                base_pattern <- paste0("kicker_id")
+              } else if (position == "P") {
+                base_pattern <- paste0("punter_id")
+              }
+            }
+            
+            all_columns <- c(all_columns, paste0(base_pattern, "_", metric_with_time))
+          }
+        }
+      }
+    }
+  }
+  
+  # Remove duplicates and return as data frame
+  result_df <- data.frame(column_name = unique(all_columns))
+  return(result_df)
+}
+
+# Function to generate and save the grades file
+generate_grades_file <- function(output_filename = "nfl_player_grades_columns.csv") {
+  cat("Generating NFL player grades columns for all time periods (12w, 2w, 3y)...\n")
+  
+  # Generate all columns
+  columns <- generate_grades_columns()
+  
+  # Save to file
+  write.csv(columns, file = output_filename, row.names = FALSE, quote = TRUE)
+  
+  cat("Saved", nrow(columns), "columns to", output_filename, "\n")
+  
+  # Create summary by position group and time period
+  summary_data <- data.frame(
+    position_group = character(),
+    positions = character(),
+    num_metrics = numeric(),
+    metric_type = character(),
+    time_periods = character(),
+    stringsAsFactors = FALSE
+  )
+  
+  for (group_name in names(position_groups)) {
+    group_info <- position_groups[[group_name]]
+    metric_type <- if (group_name %in% c("QB", "RB_FB", "WR", "TE", "OL")) {
+      "grades (offense)"
+    } else if (group_name %in% c("DL", "LB", "DB")) {
+      "def_grades (defense)"
+    } else {
+      "special teams"
+    }
+    
+    summary_data <- rbind(summary_data, data.frame(
+      position_group = group_name,
+      positions = paste(group_info$positions, collapse = ", "),
+      num_metrics = length(group_info$metrics),
+      metric_type = metric_type,
+      time_periods = "12w, 2w, 3y",
+      stringsAsFactors = FALSE
+    ))
+  }
+  
+  # Save summary
+  write.csv(summary_data, file = "nfl_grades_summary.csv", row.names = FALSE)
+  
+  return(list(columns = columns, summary = summary_data))
+}
+
+# Function to show the structure
+show_grades_structure <- function() {
+  cat("NFL Grades Structure (Multi-Period: 12w, 2w, 3y):\n")
+  cat("==================================================\n\n")
+  
+  for (group_name in names(position_groups)) {
+    group_info <- position_groups[[group_name]]
+    metric_type <- if (group_name %in% c("QB", "RB_FB", "WR", "TE", "OL")) {
+      "GRADES (OFFENSE)"
+    } else if (group_name %in% c("DL", "LB", "DB")) {
+      "DEF_GRADES (DEFENSE)"
+    } else {
+      "SPECIAL TEAMS"
+    }
+    
+    cat("Group:", group_name, "(", metric_type, ")\n")
+    cat("Positions:", paste(group_info$positions, collapse = ", "), "\n")
+    cat("Number of base metrics:", length(group_info$metrics), "\n")
+    cat("Time periods: 12w, 2w, 3y\n")
+    cat("Total metrics per position:", length(group_info$metrics) * 3, "\n")
+    cat("Base metrics:", paste(group_info$metrics, collapse = ", "), "\n")
+    cat("\n")
+  }
+}
+
+# Test function
+test_grades_generation <- function() {
+  cat("Testing grades column generation for all time periods...\n\n")
+  
+  cols <- generate_grades_columns(max_position_count = 2)
+  cat("Generated", nrow(cols), "total columns\n")
+  
+  # Show samples by type
+  offense_cols <- cols[grepl("starter_offense", cols$column_name), ]
+  defense_cols <- cols[grepl("starter_defense", cols$column_name), ]
+  special_cols <- cols[grepl("(kicker_id|punter_id)", cols$column_name), ]
+  
+  cat("Offense columns (grades):", nrow(offense_cols), "\n")
+  cat("Defense columns (def_grades):", nrow(defense_cols), "\n")
+  cat("Special teams columns:", nrow(special_cols), "\n\n")
+  
+  # Show samples for each time period
+  cat("Sample columns by time period:\n\n")
+  
+  for (period in c("12w", "2w", "3y")) {
+    period_cols <- cols[grepl(paste0("_", period, "$"), cols$column_name), ]
+    cat(period, "columns:", nrow(period_cols), "\n")
+    cat("Sample:", head(period_cols$column_name, 2), "\n\n")
+  }
+}
+
+# Main execution
+cat("NFL Grades Column Generator (Multi-Period: 12w, 2w, 3y) loaded.\n")
+cat("Available functions:\n")
+cat("- generate_grades_file(): Generate the main CSV file\n")
+cat("- show_grades_structure(): Show position groupings and metrics\n")
+cat("- test_grades_generation(): Test the generation process\n\n")
+
+# Run the generation
+result <- generate_grades_file()
+cat("\nGeneration complete!\n")
+cat("Total columns generated:", nrow(result$columns), "\n")
+
+# Show summary
+cat("\nSummary by position group:\n")
+print(result$summary)
+
+# Show breakdown by time period
+cat("\nBreakdown by time period:\n")
+for (period in c("12w", "2w", "3y")) {
+  period_count <- sum(grepl(paste0("_", period, "$"), result$columns$column_name))
+  cat(period, ":", period_count, "columns\n")
+}
+```
